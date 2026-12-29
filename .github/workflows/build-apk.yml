@@ -1,5 +1,5 @@
 
-name: Build Auto Ride Assistant APK
+name: Build Auto Ride Assistant V2
 
 on:
   workflow_dispatch:
@@ -7,12 +7,15 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout source code
+      - name: Checkout
         uses: actions/checkout@v5
 
       - name: Setup Java
@@ -27,18 +30,70 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Generate Android files
-        run: flutter create . --platforms=android --project-name auto_ride_assistant --org com.autoride
+      - name: Generate Android project
+        run: |
+          flutter create \
+            --platforms=android \
+            --project-name auto_ride_assistant \
+            --org com.autoride \
+            --no-pub \
+            appbuild
+
+      - name: Copy application files
+        run: |
+          cp lib/main.dart appbuild/lib/main.dart
+          cp pubspec.yaml appbuild/pubspec.yaml
+
+          cp native/MainActivity.kt \
+            appbuild/android/app/src/main/kotlin/com/autoride/auto_ride_assistant/MainActivity.kt
+
+      - name: Configure Android Manifest
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          path = "appbuild/android/app/src/main/AndroidManifest.xml"
+          ns = "http://schemas.android.com/apk/res/android"
+
+          ET.register_namespace("android", ns)
+
+          tree = ET.parse(path)
+          root = tree.getroot()
+          app = root.find("application")
+
+          app.set(f"{{{ns}}}label", "Auto Ride Assistant")
+          app.set(f"{{{ns}}}allowBackup", "false")
+
+          service = ET.SubElement(app, "service")
+          service.set(f"{{{ns}}}name", ".RideNotificationService")
+          service.set(f"{{{ns}}}label", "Auto Ride Service")
+          service.set(f"{{{ns}}}exported", "false")
+          service.set(
+              f"{{{ns}}}permission",
+              "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+          )
+
+          intent = ET.SubElement(service, "intent-filter")
+          action = ET.SubElement(intent, "action")
+          action.set(
+              f"{{{ns}}}name",
+              "android.service.notification.NotificationListenerService"
+          )
+
+          tree.write(path, encoding="utf-8", xml_declaration=True)
+          PY
 
       - name: Install dependencies
+        working-directory: appbuild
         run: flutter pub get
 
-      - name: Build APK
+      - name: Build Android APK
+        working-directory: appbuild
         run: flutter build apk --debug
 
       - name: Upload APK
         uses: actions/upload-artifact@v5
         with:
-          name: Auto-Ride-Assistant-APK
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: Auto-Ride-Assistant-V2
+          path: appbuild/build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 7
